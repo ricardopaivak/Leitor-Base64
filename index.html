@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Leitor de Notas — Base64 ⇄ XML ⇄ JSON</title>
+  <style>
+    :root{ --bg:#0b0f14; --card:#0f1520; --muted:#7c8a9a; --text:#e8eef5; --border:#1d2631; }
+    *{ box-sizing:border-box }
+    body{ margin:0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, "Helvetica Neue", Arial; background:var(--bg); color:var(--text) }
+    header{ padding:24px 16px 8px; text-align:center }
+    h1{ margin:0 0 6px; font-size:clamp(22px,3vw,30px) }
+    .sub{ color:var(--muted); font-size:14px }
+    .wrap{ max-width:1100px; margin:12px auto 40px; padding:0 16px }
+    .card{ background:linear-gradient(180deg, rgba(255,255,255,.02), rgba(255,255,255,0)); border:1px solid var(--border); border-radius:14px; overflow:hidden; box-shadow:0 8px 28px rgba(0,0,0,.35) }
+    .card h2{ margin:0; padding:12px 14px; font-size:18px; border-bottom:1px solid var(--border); background:linear-gradient(90deg, rgba(110,193,255,.12), transparent) }
+    .section{ padding:14px }
+    button{ appearance:none; border:1px solid var(--border); background:linear-gradient(180deg,#111827,#0b1220); color:var(--text); padding:9px 12px; border-radius:10px; font-weight:600; font-size:13px; cursor:pointer }
+    .row{ display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+    .row + .row{ margin-top:10px }
+    textarea{ width:100%; background:#0e141b; color:var(--text); border:1px solid var(--border); border-radius:10px; padding:10px; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace }
+    .mono{ font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Courier New", monospace }
+    .hint{ color:var(--muted); font-size:12px }
+    .out{ border:1px dashed #243244; border-radius:10px; padding:10px; background:#0c131a }
+    .progress{ position:relative; height:10px; border-radius:999px; background:#0f1622; border:1px solid var(--border); overflow:hidden; display:none; margin-top:8px }
+    .progress>i{ display:block; height:100%; width:0%; background:linear-gradient(90deg, #4aa3ff, #9ecbff); transition:width .2s ease }
+    table{ width:100%; border-collapse:collapse; margin-top:8px }
+    th,td{ border-bottom:1px solid var(--border); padding:8px; text-align:left; font-size:12px }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Leitor de Notas — Base64 ⇄ XML ⇄ JSON</h1>
+    <div class="sub">Fluxo: 1) Entrada • 2) Decodificar • 3) Estruturar em XML • 4) Exportar JSON</div>
+  </header>
+
+  <div class="wrap">
+
+    <!-- 1) ENTRADA -->
+    <div class="card">
+      <h2>1) Entrada</h2>
+      <div class="section">
+        <div class="row">
+          <button id="btnOpenXml">Importar XML…</button>
+          <input type="file" id="xmlFile" accept=".xml,text/xml" style="display:none" />
+          <label class="hint"><input type="checkbox" id="autoFind" checked> localizar Base64 automaticamente</label>
+          <label class="hint"><input type="checkbox" id="tryInflate" checked> tentar descompactar (gzip/deflate)</label>
+        </div>
+        <div class="progress" id="prog"><i id="progbar"></i></div>
+        <div class="row">
+          <textarea id="b64" rows="6" placeholder="Cole aqui uma Base64 (opcional)."></textarea>
+        </div>
+        <div id="candWrap" style="display:none">
+          <table>
+            <thead><tr><th>Usar</th><th>Tamanho</th><th>Origem</th><th>Trecho</th></tr></thead>
+            <tbody id="candBody"></tbody>
+          </table>
+          <div class="row"><button id="useCand">Usar selecionada</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:10px"></div>
+
+    <!-- 2) DECODIFICAR -->
+    <div class="card">
+      <h2>2) Decodificar</h2>
+      <div class="section">
+        <div class="row">
+          <button id="btnDecode">Decodificar</button>
+          <button id="btnCopyText">Copiar texto lido</button>
+          <button id="btnExportTxt">Exportar TXT</button>
+          <span class="hint" id="status">Aguardando…</span>
+        </div>
+        <!-- Fica escondido até clicar em Decodificar -->
+        <div class="out" id="step2Result" style="margin-top:8px; display:none">
+          <label class="hint mono">XML decodificado (somente leitura)</label>
+          <textarea id="xmlOut" rows="12" class="mono" readonly placeholder="O XML aparecerá aqui."></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:10px"></div>
+
+    <!-- 3) ESTRUTURAR EM XML -->
+    <div class="card" id="q3-xml-struct">
+      <h2>3) Estruturar em XML</h2>
+      <div class="section">
+        <div class="row">
+          <button id="q3-btn-pull">Puxar do passo 2</button>
+          <button id="q3-btn-pretty">Formatar XML</button>
+          <button id="q3-btn-minify">Minificar XML</button>
+          <button id="q3-btn-validate">Validar XML</button>
+          <button id="q3-btn-copy">Copiar XML</button>
+          <button id="q3-btn-export">Exportar XML</button>
+          <span class="hint" id="q3-status">Cole ou puxe o conteúdo decodificado.</span>
+        </div>
+        <div class="out" style="margin-top:8px">
+          <label class="hint mono">XML estruturado (editável)</label>
+          <textarea id="q3-xml" rows="14" class="mono" placeholder="O XML ficará aqui para você editar antes de exportar."></textarea>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:10px"></div>
+
+    <!-- 4) EXPORTAR JSON -->
+    <div class="card">
+      <h2>4) Exportar JSON</h2>
+      <div class="section">
+        <div class="row">
+          <button id="btnXmlToJson">Baixar JSON</button>
+          <button id="btnCopyJson">Copiar JSON</button>
+          <button id="btnExportCsv">Exportar CSV</button>
+          <span class="hint">Dica: usa o XML do passo 3 (se houver). Caso contrário, usa o do passo 2.</span>
+        </div>
+        <div class="out hint mono" id="info" style="margin-top:8px">—</div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+(() => {
+  // ======= util dom =======
+  const $  = id => document.getElementById(id);
+  const $$ = sel => document.querySelector(sel);
+  const $$$= sel => Array.from(document.querySelectorAll(sel));
+
+  // ======= elementos =======
+  const btnOpenXml = $('btnOpenXml'), xmlFile = $('xmlFile');
+  const autoFind   = $('autoFind'), tryInflate = $('tryInflate');
+  const prog       = $('prog'), progbar = $('progbar');
+  const b64        = $('b64'), candWrap = $('candWrap'), candBody = $('candBody'), useCand = $('useCand');
+
+  const btnDecode  = $('btnDecode'), statusEl = $('status'), xmlOut = $('xmlOut');
+  const step2Res   = $('step2Result');
+  const btnCopyText= $('btnCopyText'), btnExportTxt = $('btnExportTxt');
+
+  const q3Pull     = $('q3-btn-pull'), q3Pretty=$('q3-btn-pretty'), q3Minify=$('q3-btn-minify'),
+        q3Validate = $('q3-btn-validate'), q3Copy=$('q3-btn-copy'), q3Export=$('q3-btn-export'),
+        q3Area     = $('q3-xml'), q3Status=$('q3-status');
+
+  const btnXmlToJson=$('btnXmlToJson'), btnCopyJson=$('btnCopyJson'), btnExportCsv=$('btnExportCsv'), info=$('info');
+
+  // ======= utils gerais =======
+  const utf8 = new TextDecoder('utf-8');
+  const human = n => { const u=['B','KB','MB']; let i=0,v=n; while(v>=1024&&i<u.length-1){v/=1024;i++} return (v<10&&i?v.toFixed(2):Math.round(v))+' '+u[i]; };
+  const showP = p => { prog.style.display='block'; progbar.style.width=Math.max(0,Math.min(100,p))+'%'; };
+  const hideP = () => setTimeout(()=>prog.style.display='none',700);
+
+  function normB64(s){ s=(s||'').replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/'); const r=s.length%4; if(r) s+='='.repeat(4-r); return s.replace(/[^A-Za-z0-9+/=]/g,''); }
+  function b64bytes(s){ const bin=atob(s); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return u; }
+  function guess(bytes){ const b0=bytes[0],b1=bytes[1]; if(b0===0x1F&&b1===0x8B) return 'gzip'; if(b0===0x78&&(bytes[1]===0x01||bytes[1]===0x9C||bytes[1]===0xDA)) return 'zlib'; return 'raw'; }
+
+  async function inflate(bytes, kind){
+    if(kind==='raw') return bytes;
+    if('DecompressionStream' in window){
+      const ds=new DecompressionStream(kind==='gzip'?'gzip':'deflate');
+      const ab=await new Response(new Blob([bytes]).stream().pipeThrough(ds)).arrayBuffer();
+      return new Uint8Array(ab);
+    }
+    // fallback via pako (em worker isolado)
+    return await new Promise((resolve,reject)=>{
+      const code = `self.onmessage=async e=>{try{
+        if(typeof pako==='undefined') importScripts('https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako_inflate.min.js');
+        const ui8=new Uint8Array(e.data.bytes);
+        const out=(e.data.kind==='gzip')?pako.ungzip(ui8):pako.inflate(ui8);
+        const buf=out.buffer.slice(out.byteOffset,out.byteOffset+out.byteLength);
+        postMessage(buf,[buf]);
+      }catch(err){ postMessage({err:String(err)}) }}`;
+      const w=new Worker(URL.createObjectURL(new Blob([code],{type:'application/javascript'})));
+      w.onmessage=ev=>{ if(ev.data && ev.data.err) reject(new Error(ev.data.err)); else resolve(new Uint8Array(ev.data)); w.terminate(); };
+      w.postMessage({bytes:bytes.buffer,kind},[bytes.buffer]);
+    });
+  }
+
+  function findCandidates(xml){
+    const list=[];
+    try{
+      const doc=new DOMParser().parseFromString(xml,'application/xml');
+      const walker=doc.createTreeWalker(doc, NodeFilter.SHOW_TEXT, null);
+      const rx=/([A-Za-z0-9+/_-]{40,}={0,2})/g; let mm;
+      while(walker.nextNode()){
+        const t=walker.currentNode.nodeValue||'';
+        while((mm=rx.exec(t))){ list.push({b64:mm[1], path:walker.currentNode.parentElement.tagName}); }
+      }
+    }catch{
+      const rx=/([A-Za-z0-9+/_-]{40,}={0,2})/g; let m;
+      while((m=rx.exec(xml))){ list.push({b64:m[1], path:'texto'}); }
+    }
+    return list.sort((a,b)=> b.b64.length - a.b64.length);
+  }
+
+  // ======= XML helpers =======
+  function xmlParse(xml){
+    const doc=new DOMParser().parseFromString(xml,'application/xml');
+    const err=doc.getElementsByTagName('parsererror')[0];
+    if(err){ const msg=(err.textContent||'XML inválido').replace(/\s+/g,' ').trim(); throw new Error(msg); }
+    return doc;
+  }
+  function xmlPretty(xml){
+    xml = xml.replace(/>\s+</g,'><').trim().replace(/(>)(<)(\/?)/g,'$1\n$2$3');
+    const lines = xml.split('\n'); let pad=0, out=[];
+    for(let line of lines){
+      if(/^<\/.+>/.test(line)) pad=Math.max(pad-1,0);
+      out.push('  '.repeat(pad)+line);
+      if(/^<[^!?][^>]*[^\/]>$/.test(line) && !/^<\/.+>/.test(line)) pad++;
+    }
+    let s=out.join('\n');
+    if(!/^<\?xml/i.test(s)) s = '<?xml version="1.0" encoding="utf-8"?>\n'+s;
+    return s;
+  }
+  function xmlMinify(xml){ return xml.replace(/>\s+</g,'><').trim(); }
+  function suggestXmlName(xmlText){
+    try{
+      const d=xmlParse(xmlText); const root=d.documentElement;
+      const id=root.getAttribute('Id')||root.getAttribute('ID')||'';
+      if(/^NFe\d{44}$/.test(id)) return id+'.xml';
+      return (root.localName||'arquivo')+'.xml';
+    }catch{
+      const m = xmlText.match(/<chNFe>(\d{44})<\/chNFe>/);
+      return m ? ('NFe'+m[1]+'.xml') : 'arquivo.xml';
+    }
+  }
+
+  // ======= XML -> JSON =======
+  function elementToObject(el){
+    const obj={};
+    if(el.attributes?.length){ obj['@']={}; for(const a of el.attributes) obj['@'][a.name]=a.value; }
+    const children=[...el.children]; const texts=[];
+    for(const n of el.childNodes){ if(n.nodeType===3||n.nodeType===4){ const t=(n.nodeValue||'').trim(); if(t) texts.push(t); } }
+    if(children.length===0){ if(texts.length) obj['#text']=texts.join(' '); return obj; }
+    const groups={};
+    for(const c of children){
+      const name=c.localName||c.nodeName; const val=elementToObject(c);
+      if(groups[name]){ if(!Array.isArray(groups[name])) groups[name]=[groups[name]]; groups[name].push(val); }
+      else groups[name]=val;
+    }
+    if(texts.length) obj['#text']=texts.join(' ');
+    Object.assign(obj,groups); return obj;
+  }
+  function xmlToJsonString(xml){
+    const doc=xmlParse(xml); const root=doc.documentElement; const out={};
+    out[root.localName||root.nodeName]=elementToObject(root);
+    return JSON.stringify(out,null,2);
+  }
+  function flattenToPathValueRows(obj){
+    const rows=[]; const isPrim=v=> (v===null || typeof v!=='object');
+    const walk=(v,p)=>{
+      if(isPrim(v)){
+        let val = (typeof v==='string')? v : (typeof v==='number'||typeof v==='boolean')? String(v) : '';
+        rows.push([p||'(root)', val]);
+      } else if(Array.isArray(v)){
+        v.forEach((it,i)=> walk(it, p?`${p}[${i}]`:`[${i}]`));
+      } else {
+        const keys=Object.keys(v); if(!keys.length){ rows.push([p||'(objeto)','']); return; }
+        for(const k of keys){ walk(v[k], p?`${p}.${k}`:k); }
+      }
+    };
+    walk(obj,''); return rows;
+  }
+  function downloadBlob(text, mime, filename){
+    const blob=new Blob([text],{type:mime});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),800);
+  }
+
+  // ======= Passo 1: Entrada =======
+  btnOpenXml.addEventListener('click',()=> xmlFile.click());
+  xmlFile.addEventListener('change',ev=>{
+    const f=ev.target.files?.[0]; if(!f) return;
+    const r=new FileReader(); showP(8);
+    r.onprogress=e=>{ if(e.lengthComputable) showP(8+Math.round(70*e.loaded/e.total)); };
+    r.onload=()=>{
+      hideP();
+      const xml=String(r.result||'');
+
+      // NÃO popular o passo 2 aqui; manter oculto até decodificar
+      if (step2Res) step2Res.style.display = 'none';
+      xmlOut.value = ''; // garante vazio
+
+      // localizar Base64 no XML (opcional)
+      const rows=findCandidates(xml);
+      if(autoFind.checked){
+        candBody.innerHTML='';
+        rows.forEach((r,i)=>{
+          const tr=document.createElement('tr');
+          tr.innerHTML=`<td><input type="radio" name="cand" value="${i}" ${i===0?'checked':''}></td>
+                        <td class="mono">${r.b64.length} chars</td>
+                        <td class="mono">${r.path}</td>
+                        <td class="mono">${r.b64.slice(0,22)}…${r.b64.slice(-8)}</td>`;
+          candBody.appendChild(tr);
+        });
+        candWrap.style.display=rows.length?'block':'none';
+        if(rows.length) b64.value=rows[0].b64;
+      }
+    };
+    r.readAsText(f);
+  });
+  $('useCand')?.addEventListener('click',()=>{
+    const sel = $$('input[name="cand"]:checked');
+    if(!sel){ alert('Selecione uma Base64 da lista.'); return; }
+    b64.scrollIntoView({behavior:'smooth', block:'center'});
+  });
+
+  // ======= Passo 2: Decodificar =======
+  btnDecode.addEventListener('click', async ()=>{
+    try{
+      const raw=(b64.value||'').trim(); if(!raw){ statusEl.textContent='Sem Base64'; return; }
+      const norm=normB64(raw); let bytes=b64bytes(norm); const kind=guess(bytes);
+      if(tryInflate.checked && (kind==='gzip'||kind==='zlib')) bytes=await inflate(bytes, kind);
+      const text=utf8.decode(bytes);
+      xmlOut.value=text;
+      statusEl.textContent='XML decodificado ('+human(bytes.length)+')';
+      if (step2Res) step2Res.style.display = 'block'; // mostrar apenas agora
+    }catch(e){ statusEl.textContent='Erro: '+(e.message||e); }
+  });
+  btnCopyText.addEventListener('click',()=>{ const s=(xmlOut.value||'').trim(); if(!s) return alert('Nada para copiar.'); navigator.clipboard.writeText(s); statusEl.textContent='XML copiado.'; });
+  btnExportTxt.addEventListener('click',()=>{ const s=(xmlOut.value||'').trim(); if(!s) return alert('Nada para exportar.'); downloadBlob(s,'text/plain;charset=utf-8','arquivo.txt'); statusEl.textContent='TXT exportado (arquivo.txt)'; });
+
+  // ======= Passo 3: Estruturar em XML =======
+  function findStep2Text(){
+    const byId = ['#xmlOut','#decoded','#decodedXml','#resultado','#textoDecodificado']
+      .map(s=> $$(s)).find(el=> el && (el.value||el.textContent)?.trim()?.length>0);
+    if(byId) return (byId.value||byId.textContent).trim();
+    const readonlyTa = $$$('textarea[readonly]').filter(t=> t!==q3Area).sort((a,b)=> (b.value||'').length-(a.value||'').length)[0];
+    if(readonlyTa && (readonlyTa.value||'').trim()) return readonlyTa.value.trim();
+    const anyTa = $$$('textarea').filter(t=> t!==q3Area).sort((a,b)=> (b.value||'').length-(a.value||'').length)[0];
+    if(anyTa && (anyTa.value||'').trim()) return anyTa.value.trim();
+    const big = $$$('pre, code, .mono, .out').filter(n=> n!==q3Area).sort((a,b)=> (b.textContent||'').length-(a.textContent||'').length)[0];
+    if(big && (big.textContent||'').trim()) return big.textContent.trim();
+    return '';
+  }
+  q3Pull.addEventListener('click',()=>{
+    const txt = findStep2Text();
+    if(!txt){ q3Status.textContent='Não encontrei conteúdo do passo 2. Cole manualmente aqui.'; return; }
+    q3Area.value = txt; q3Status.textContent='Conteúdo trazido do passo 2.';
+  });
+  q3Pretty.addEventListener('click',()=>{
+    try{ const s=(q3Area.value||'').trim(); if(!s) return; xmlParse(s); q3Area.value=xmlPretty(s); q3Status.textContent='XML formatado.'; }
+    catch(e){ q3Status.textContent='Erro: '+(e.message||e); }
+  });
+  q3Minify.addEventListener('click',()=>{ const s=(q3Area.value||'').trim(); if(!s) return; q3Area.value=xmlMinify(s); q3Status.textContent='XML minificado.'; });
+  q3Validate.addEventListener('click',()=>{ try{ const s=(q3Area.value||'').trim(); if(!s) return; xmlParse(s); q3Status.textContent='XML válido.'; } catch(e){ q3Status.textContent='Erro: '+(e.message||e); } });
+  q3Copy.addEventListener('click',()=>{ const s=(q3Area.value||'').trim(); if(!s) return alert('Nada para copiar.'); navigator.clipboard.writeText(s); q3Status.textContent='XML copiado.'; });
+  q3Export.addEventListener('click',()=>{ const s=(q3Area.value||'').trim(); if(!s) return alert('Nada para exportar.'); const name=suggestXmlName(s); downloadBlob(s,'application/xml;charset=utf-8',name); q3Status.textContent='XML exportado ('+name+').' });
+
+  // (Opcional) Pré-carregar do passo 2 se já existir algo (após decodificar)
+  window.addEventListener('load',()=>{ /* sem autopré-preenchimento para não confundir antes de decodificar */ });
+
+  // ======= Passo 4: Exportar JSON =======
+  function getXmlForJson(){
+    const s3=(q3Area.value||'').trim(); if(s3) return s3;
+    const s2=(xmlOut.value||'').trim(); return s2;
+  }
+  function exportJson(){
+    try{
+      const xml=(getXmlForJson()||''); if(!xml) return alert('Nenhum XML disponível para converter.');
+      const json=xmlToJsonString(xml);
+      const name=(function(){ try{ const d=xmlParse(xml); return (d.documentElement.localName||'arquivo')+'.json'; }catch{return 'arquivo.json'} })();
+      downloadBlob(json,'application/json',name); info.textContent='JSON exportado ('+name+')';
+    }catch(e){ alert('Falha ao converter: '+(e.message||e)); }
+  }
+  function copyJson(){
+    try{
+      const xml=(getXmlForJson()||''); if(!xml) return alert('Nenhum XML disponível para converter.');
+      const json=xmlToJsonString(xml); navigator.clipboard.writeText(json); info.textContent='JSON copiado para a área de transferência.';
+    }catch(e){ alert('Falha ao copiar: '+(e.message||e)); }
+  }
+  function exportCsv(){
+    try{
+      const xml=(getXmlForJson()||''); if(!xml) return alert('Nenhum XML disponível para converter.');
+      const jsonStr=xmlToJsonString(xml); const obj=JSON.parse(jsonStr);
+      const rows=flattenToPathValueRows(obj);
+      const esc=s=>{ s=String(s); return /[;"\n]/.test(s)? '"'+s.replace(/"/g,'""')+'"' : s; };
+      const csv=['caminho;valor', ...rows.map(([p,v])=> esc(p)+';'+esc(v))].join('\n');
+      downloadBlob(csv,'text/csv;charset=utf-8','arquivo.csv'); info.textContent='CSV exportado (arquivo.csv)';
+    }catch(e){ alert('Falha ao exportar CSV: '+(e.message||e)); }
+  }
+  btnXmlToJson.addEventListener('click', exportJson);
+  btnCopyJson.addEventListener('click', copyJson);
+  btnExportCsv.addEventListener('click', exportCsv);
+})();
+</script>
+</body>
+</html>
